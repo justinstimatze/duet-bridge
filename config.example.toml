@@ -1,0 +1,61 @@
+# duet-bridge settings. Copy to config.toml (git-ignored) and fill in the CHANGE-ME values:
+#   py -3 scripts\init_config.py      creates config.toml with fresh secrets filled in
+# config.toml holds secrets: keep it readable by your Windows account only (see README, "Security").
+
+[bridge]
+ring_timeout_s = 25          # no answer by then: hang up (before carrier voicemail, usually ~25-30 s) and stop voice
+min_answer_s = 3.0           # "answered" sooner than this after dialing is voicemail, not you: hang up
+start_voice = "on_trigger"   # "on_trigger": start voice while ringing (faster); "on_answer": only once you pick up
+voice_poll_s = 1.0           # how often to check that Duet's voice mode is still on (it ending hangs up the call)
+control_port = 8766          # 127.0.0.1 only; the softphone's hooks report answer/hang-up here
+control_token = "CHANGE-ME"  # random, 16+ characters
+# Safety limits (defaults shown):
+# min_call_interval_s = 15   # ignore a ring this soon after the last call ended
+# max_calls_per_hour = 10
+# max_messages_per_hour = 20
+# voice_grace_s = 20         # answered but Duet's voice mode never came on: hang up after this long
+# max_call_s = 3600          # hang up any call after this long
+# idle_check_s = 30          # how often to check that voice mode isn't on with no call
+
+[webhook]
+bind = "tailnet"             # this PC's Tailscale IPv4 (asked from tailscale.exe); a 100.x address also works
+port = 8765
+path = "/index/CHANGE-ME"    # unguessable, 16+ characters; part of the URL you enter in the Pebble app
+secret = "CHANGE-ME"         # signing secret, 32+ characters; paste the same value into the Pebble app
+max_clock_skew_s = 300       # reject requests whose signed timestamp is further off than this
+max_press_age_s = 20         # the app retries failed deliveries for ~10 min: an old press must not ring you
+max_message_age_s = 600      # an older (or undated) recording is not sent to Duet
+# Tailscale IPs allowed to send webhooks (your phone). Empty = any device on your tailnet.
+allowed_peers = []           # e.g. ["100.64.0.7"]
+wait_for_tailnet_s = 600     # at login, wait this long for Tailscale to connect
+# Gestures that start a call. "double-click" and "triple-click" are the ring's click webhooks.
+triggers = ["double-click", "triple-click"]
+# Hold gestures whose transcription is sent to Duet as a text message (no call). Set that gesture's
+# payload to "Transcription only" in the Pebble app. Audio, if sent anyway, is never parsed or stored.
+message_triggers = []                  # e.g. ["double-click-hold"]: see README "Message mode" before enabling
+
+[audio]
+# Output device(s) that pace Voicemeeter's engine. Its A1 bus is muted, so nothing plays on them.
+# Empty = automatic: real hardware outputs (virtual devices skipped), first one where audio flows.
+# Pin your own if you like, most reliable first, e.g.
+# clock_devices = ["Speakers (USB Audio Device)", "Realtek Digital Output (Realtek(R) Audio)"]
+clock_devices = []
+
+[duet]
+url = "https://claude.ai/duet"
+# Matched against each visible button's aria-label or title; first match wins.
+# If Anthropic changes the page, check with: py -3 -m bridge.duet probe
+start_button_regex = ["^Talk with Claude$"]
+stop_button_regex = ["^End conversation$"]
+send_button_regex = ["^Send$"]
+composer_label = "Message Claude Duet"
+start_timeout_s = 8
+# Device labels as Chrome reports them (py -3 -m bridge.duet devices).
+mic_label_regex = "^VoiceMeeter Output"        # call audio in  -> Duet's microphone (bus B1)
+speaker_label_regex = "^VoiceMeeter Aux Input" # Duet's voice   -> call audio out   (AUX strip -> B2)
+
+[phone]
+kind = "microsip"
+microsip_exe = 'tools\MicroSIP\MicroSIP.exe'   # relative to this folder, or an absolute path
+# Who to call, through your SIP provider. For a phone number in North America: 1 + 10 digits.
+call_uri = "sip:1NXXNXXXXXX@YOUR-SIP-SERVER"

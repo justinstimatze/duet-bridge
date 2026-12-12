@@ -1,0 +1,17 @@
+# Secrets and personal state: never commit
+config.toml
+config*.toml
+!config.example.toml
+*.bak
+*.ini
+*.log
+*.log.*
+logs/
+tools/
+duet-webhook*.txt
+
+# Python
+__pycache__/
+*.pyc
+extension/bridge-config.json
+extension/*.tmp
