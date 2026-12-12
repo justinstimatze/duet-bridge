@@ -1,7 +1,9 @@
 """Print Voicemeeter Banana levels for the bridge paths, to see where audio stops.
    py -3 scripts\\vm_levels.py [seconds]"""
 import ctypes, os, sys, time
-DLL = os.path.join(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"), r"VB\Voicemeeter\VoicemeeterRemote64.dll")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from bridge.audio import voicemeeter_dir  # noqa: E402
+DLL = os.path.join(voicemeeter_dir(), "VoicemeeterRemote64.dll")
 vm = ctypes.WinDLL(DLL); vm.VBVMR_Login()
 def lvl(kind, chans):
     best = 0.0

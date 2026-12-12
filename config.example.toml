@@ -15,6 +15,7 @@ control_token = "CHANGE-ME"  # random, 16+ characters
 # max_messages_per_hour = 20
 # voice_grace_s = 20         # answered but Duet's voice mode never came on: hang up after this long
 # max_call_s = 3600          # hang up any call after this long
+# max_silence_s = 300       # no sound either way for this long: hang up (covers a lost hang-up report)
 # idle_check_s = 30          # how often to check that voice mode isn't on with no call
 
 [webhook]

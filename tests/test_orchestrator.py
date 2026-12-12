@@ -56,12 +56,12 @@ def wait(pred, t=5):
 
 @mock.patch.object(orchestrator, "ensure_audio", lambda: True)
 class OrchestratorTest(unittest.TestCase):
-    def make(self, **kw):
+    def make(self, meter=None, **kw):
         cfg = {"bridge": {"ring_timeout_s": 1.0, "min_answer_s": 0.2, "voice_poll_s": 0.05,
                           "min_call_interval_s": 0, **kw},
                "phone": {"call_uri": "sip:15551234567@sip.example.com"}}
         self.duet, self.phone = FakeDuet(), FakePhone()
-        return orchestrator.Orchestrator(cfg, self.duet, self.phone)
+        return orchestrator.Orchestrator(cfg, self.duet, self.phone, meter=meter)
 
     def test_voice_ending_in_duet_hangs_up(self):
         o = self.make()
@@ -187,6 +187,30 @@ class OrchestratorTest(unittest.TestCase):
         self.duet.active = True
         o.start_watchdog()
         self.assertTrue(wait(lambda: not self.duet.active, 2))
+
+    def test_silence_ends_call_with_lost_hangup_report(self):
+        class Silent:
+            def level(self):
+                return 0.0
+        o = self.make(meter=Silent(), max_silence_s=0.4)
+        o.trigger("t")
+        time.sleep(0.3)
+        o.on_answered()
+        self.assertTrue(wait(lambda: o.state == "idle", 3))
+        self.assertIn("hangup", self.phone.ops)
+
+    def test_sound_or_unreadable_meter_keeps_call(self):
+        for lvl in (0.5, None):
+            class M:
+                def level(self, v=lvl):
+                    return v
+            o = self.make(meter=M(), max_silence_s=0.3)
+            o.trigger("t")
+            time.sleep(0.3)
+            o.on_answered()
+            time.sleep(0.8)
+            self.assertEqual(o.state, "in_call", lvl)
+            o.on_ended("remote")
 
 
 class CallerIdTest(unittest.TestCase):

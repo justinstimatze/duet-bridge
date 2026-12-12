@@ -58,7 +58,8 @@
       constructor(opts) {
         const spk = cache && cache.spk;
         super(spk && !(opts && opts.sinkId) ? { ...(opts || {}), sinkId: spk } : opts);
-        if (!spk) ids().then(r => { if (r.spk && this.setSinkId) this.setSinkId(r.spk).catch(() => {}); });
+        // Fail closed: without the cable, play to no device rather than this PC's speakers.
+        if (!spk) ids().then(r => { if (this.setSinkId) this.setSinkId(r.spk || { type: 'none' }).catch(() => {}); });
       }
     }
     window.AudioContext = RoutedAudioContext;

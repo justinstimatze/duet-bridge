@@ -5,7 +5,7 @@ import sys
 import time
 
 from . import control, receiver
-from .audio import ensure_audio
+from .audio import CallAudioMeter, ensure_audio
 from .config import load_config, log
 from .duet import Duet
 from .extlink import Link, write_extension_config
@@ -25,7 +25,7 @@ def main() -> None:
         log(f"audio setup failed at startup: {e!r}")
     link = Link()
     write_extension_config(cfg)
-    orch = Orchestrator(cfg, Duet(cfg, link), make_phone(cfg))
+    orch = Orchestrator(cfg, Duet(cfg, link), make_phone(cfg), meter=CallAudioMeter())
     orch.start_watchdog()
     control.serve(cfg, orch, link)
     if "--no-webhook" not in sys.argv:

@@ -33,6 +33,8 @@ Why: iOS won't let any app start Duet's voice mode from the background or while 
      speaker ──▶ VoiceMeeter Aux Input (AUX strip) ──▶ B2 ─────────────────┘
 ```
 
+In words: on a ring press, the softphone dials your mobile and Chrome starts Duet's voice mode. Two one-way virtual cables carry the sound: your voice from the call into Duet's microphone, and Duet's voice into the call.
+
 Python standard library only; nothing is pip-installed. Only one setup has been tested: Windows 11, Python 3.14, Chrome 158, Voicemeeter Banana, MicroSIP 3.23 and voip.ms, with an iPhone and the Pebble app 2.2.
 
 ## What happens
@@ -49,7 +51,7 @@ During a call:
 - **Duet ends voice mode:** the bridge hangs up.
 - **"Answered" in under 3 s:** that's voicemail, not you (for example, when Focus silenced the call), so the bridge hangs up.
 - **Another click during a call:** ignored.
-- **Duet's voice mode never comes up within 20 s of answering**, or the call passes 1 hour: the bridge hangs up.
+- **Duet's voice mode never comes up within 20 s of answering**, the call passes 1 hour, or neither side makes a sound for 5 minutes (which also covers a lost hang-up report): the bridge hangs up.
 - **Rate limits:** at most 10 calls an hour, 15 s apart, and 20 messages an hour.
 
 Measured latency: the Pebble app takes 2.5–5 s to deliver the webhook, then the phone rings 1–2 s later.
@@ -65,6 +67,17 @@ Measured latency: the Pebble app takes 2.5–5 s to deliver the webhook, then th
 - **Tailscale** on the PC and the phone.
 - **A Pebble Index 01 ring** and the Pebble app.
 - **A Claude plan with Duet**, signed in once in the bridge's own Chrome profile.
+
+### Terms used here
+- **SIP:** the protocol internet phone calls use. A **SIP provider** connects them to the phone network; a **softphone** (MicroSIP) is a phone app on the PC.
+- **DID:** a phone number you rent from the SIP provider. It's the number your iPhone sees calling.
+- **TLS / SRTP:** encryption for the call's signalling and its audio.
+- **POP:** one of the provider's servers. Restricting the account to one makes a stolen password less useful.
+- **Virtual cable:** a fake audio device; what one app plays into it, another app hears as a microphone.
+- **Strip / bus (Voicemeeter):** a strip is an input, a bus is an output. B1 and B2 are virtual outputs; A1 is a hardware output.
+- **Tailscale / tailnet / Taildrop:** a private network between your own devices; Taildrop sends files across it.
+- **Focus:** iOS's Do Not Disturb modes, each with its own list of who may ring through.
+- **HMAC:** a signature that proves a request was made with the shared secret and wasn't changed.
 
 ## Setup
 
@@ -83,11 +96,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\lock-down.ps1
 Windows blocks unsigned scripts by default, so each `.ps1` here is run with `-ExecutionPolicy Bypass` for that one run only. Read a script before you run it.
 
 1. `init_config.py` creates `config.toml` with a random webhook secret, URL path and control token.
-2. `lock-down.ps1` restricts the folder to your Windows account. See [Security](#security-and-privacy) for why that matters.
+2. `lock-down.ps1` restricts the folder to your Windows account. Files added later, such as MicroSIP in step 3, inherit the restriction. See [Security](#security-and-privacy) for why that matters.
 3. Fill in `[phone] call_uri` later, in step 3.
 
 ### 2. Voicemeeter
-Install Voicemeeter Banana, then run:
+Install Voicemeeter Banana from vb-audio.com, then **restart Windows** so its audio drivers load. The bridge finds it in its default folder, or wherever its installer registered it (set `VOICEMEETER_DIR` otherwise). Then run:
 ```
 py -3 scripts\voicemeeter_setup.py
 ```
@@ -103,16 +116,24 @@ It starts Voicemeeter, sets this routing and checks that audio actually flows:
 Your Windows default sound devices are not changed.
 
 ### 3. SIP account and MicroSIP
-1. **At your SIP provider** (voip.ms terms here), rent a number (DID) and create a **sub-account** just for this:
-   - **Caller ID:** the DID
-   - **International calls:** off
-   - **Codecs:** G.722 and G.711U
-   - **Encrypted SIP traffic:** on
-   - **Call recording and transcription:** **off**
-   - **Restrict the sub-account to one server** (on voip.ms, "POP restriction")
-   - **Internal extension:** leave empty
-   - **Incoming calls to the DID:** route to "Hang up"
-   - **Funding:** prepaid, with auto-recharge off
+1. **At your SIP provider**, rent a number and create a **sub-account** just for this. Any SIP provider with TLS works; these are the steps on voip.ms:
+   1. Sign up and add a prepaid balance. Don't turn on automatic recharge: a small balance caps what a stolen password can cost.
+   2. Order a DID. Pick a number in an area code that doesn't get much spam (some carriers flag numbers from heavily spammed area codes).
+      - **CallerID Name Lookup:** No thanks
+      - **DID POP:** a server near you. Note its name, such as `newyork1.voip.ms`; you'll use it three times below.
+      - **Routing:** System → Hangup, so nobody can call in.
+   3. Go to **Sub Accounts → Create Sub Account**:
+      - **Protocol:** SIP. **Authentication type:** User/Password.
+      - **Device type:** ATA device, IP Phone or Softphone
+      - **CallerID Number:** Use one of my DIDs → the number you ordered
+      - **Allow International Calls:** No
+      - **Record Calls:** No. **Call Transcription:** No.
+      - **Allowed Codecs:** G.711U and G.722 only
+      - **Encrypted SIP Traffic:** Yes. Without it MicroSIP's TLS login fails, reporting a wrong password.
+      - **Security → Enable POP Restriction**, set to the same server as the DID
+      - **Internal Extension:** leave empty
+      
+      Note the full username it shows (your account number, an underscore and the name you chose).
 2. **Unzip portable MicroSIP** to `tools\MicroSIP\`.
 3. **Add the account in MicroSIP:**
    - **Server and domain:** your provider's server (on voip.ms, the one server you restricted the sub-account to, such as `newyork1.voip.ms`)
@@ -197,7 +218,7 @@ Each step is logged to `logs\autostart.log`. Leave the Duet Chrome window open; 
 
   "Tailnet only" includes every device on your tailnet, plus any you've shared this PC with. `allowed_peers` narrows it to your phone.
 - **Control endpoint (127.0.0.1:8766).** The MicroSIP hooks use it to report answer and hang-up, and the extension gets its commands there. Every request is signed with the control token, with a timestamp and a one-time nonce, and every reply is signed back. The token itself never crosses the connection, so a program that grabs the port while the bridge is down learns nothing it can reuse, and the extension ignores commands the bridge didn't sign. If something else already holds either port, the bridge refuses to start.
-- **Chrome extension.** Chrome runs with no remote-control port. The duet-bridge extension has host access to claude.ai and 127.0.0.1 only, and acts only on commands signed by the bridge. If the virtual-cable microphone isn't found, it makes the page's microphone request fail instead of falling back to your room microphone. Anything that can read `config.toml` or `extension\bridge-config.json` can make it start or stop voice mode or send a message, so keep this folder private (see below).
+- **Chrome extension.** Chrome runs with no remote-control port. The duet-bridge extension has host access to claude.ai and 127.0.0.1 only, and acts only on commands signed by the bridge. If the virtual cables aren't found, it fails closed: the page's microphone request fails instead of using your room microphone, and Duet's voice goes to no device instead of your speakers. Anything that can read `config.toml` or `extension\bridge-config.json` can make it start or stop voice mode or send a message, so keep this folder private (see below).
 
 ### Message mode
 

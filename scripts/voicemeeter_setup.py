@@ -13,7 +13,8 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-DLL = os.path.join(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"), r"VB\Voicemeeter\VoicemeeterRemote64.dll")
+from bridge.audio import voicemeeter_dir  # noqa: E402
+DLL = os.path.join(voicemeeter_dir(), "VoicemeeterRemote64.dll")
 BANANA = 2
 HW = (0, 1, 2)          # Banana: strips 0-2 hardware, 3 VAIO, 4 AUX
 VAIO, AUX = 3, 4

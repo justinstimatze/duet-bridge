@@ -6,7 +6,8 @@ States: idle -> ringing -> in_call -> idle
   * call ends (either side): stop voice. Duet ending voice mode: hang up.
 Safety nets: triggers are rate-limited; all Duet actions are serialized so a slow start can never
 land after the call ended; a watchdog stops voice mode that is on with no call; calls end if
-voice never came up or after max_call_s; softphone events must carry the dialed number.
+voice never came up, after max_silence_s with no sound either way (a lost hang-up report), or after
+max_call_s; softphone events must carry the dialed number.
 """
 from __future__ import annotations
 
@@ -20,10 +21,11 @@ from .config import log
 
 
 class Orchestrator:
-    def __init__(self, cfg: dict, duet, phone):
+    def __init__(self, cfg: dict, duet, phone, meter=None):
         self.cfg = cfg["bridge"]
         self.duet = duet
         self.phone = phone
+        self.meter = meter          # call-audio levels (audio.CallAudioMeter), for the silence check
         self.state = "idle"
         self.call_seq = 0
         self.lock = threading.Lock()
@@ -196,7 +198,10 @@ class Orchestrator:
         interval = self._c("voice_poll_s", 1.0)
         grace = self._c("voice_grace_s", 20)
         max_call = self._c("max_call_s", 3600)
+        max_silence = self._c("max_silence_s", 300)
         seen, misses = False, 0
+        last_sound = time.time()
+        last_check_error = 0.0
         while True:
             time.sleep(interval)
             with self.lock:
@@ -205,13 +210,22 @@ class Orchestrator:
                 in_call_for = time.time() - self.t_answer if self.state == "in_call" else 0.0
                 total = time.time() - self.t_trigger
             reason = None
+            if self.meter is not None and in_call_for > 0:
+                lvl = self.meter.level()
+                if lvl is None or lvl > SOUND_LEVEL:
+                    last_sound = time.time()          # unknown counts as sound: never hang up blind
             if total > max_call:
                 reason = "max_call_s reached"
+            elif self.meter is not None and in_call_for > max_silence and \
+                    time.time() - last_sound > max_silence:
+                reason = f"no sound on the call for {max_silence:.0f}s (hang-up report lost?)"
             else:
                 try:
                     active = self.duet.is_active()
                 except Exception as e:  # noqa: BLE001
-                    log(f"voice check failed: {e!r}")
+                    if time.time() - last_check_error > 30:      # e.g. queued behind a slow start
+                        log(f"voice check failed: {e!r}")
+                        last_check_error = time.time()
                     continue
                 if active:
                     if not seen:
@@ -239,6 +253,9 @@ class Orchestrator:
             fn()
         except Exception as e:  # noqa: BLE001
             log(f"{getattr(fn, '__qualname__', fn)} failed: {e!r}")
+
+
+SOUND_LEVEL = 0.01   # Voicemeeter level (0..1) above which a path counts as carrying sound
 
 
 def _allow(window: deque, now: float, limit: int) -> bool:

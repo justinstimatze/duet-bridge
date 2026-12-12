@@ -12,7 +12,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from bridge import auth  # noqa: E402
-from bridge.config import load_config  # noqa: E402
+from bridge.config import load_config, log  # noqa: E402
 
 event = sys.argv[1] if len(sys.argv) > 1 else ""
 # HTTP headers are ASCII; drop control characters too.
@@ -24,7 +24,9 @@ for attempt in range(3):          # a lost "ended" would leave the bridge thinki
     try:
         auth.call(b, f"/event/{event}", timeout=3, extra_headers={"X-Caller-Id": caller_id})
         break
-    except (OSError, ValueError, PermissionError):
+    except (OSError, ValueError, PermissionError) as e:
         if attempt == 2:
-            raise
+            # Under pythonw nobody sees an exception, so leave a trace in the bridge log.
+            log(f"softphone hook: could not report {event!r} to the bridge: {e!r}"[:300])
+            sys.exit(1)
         time.sleep(1)
