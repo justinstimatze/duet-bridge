@@ -1,5 +1,5 @@
 """Run the bridge:  py -3 -m bridge            (webhook + control endpoint)
-                   py -3 -m bridge --no-webhook   (control endpoint only, for build steps 1-3)
+                   py -3 -m bridge --no-webhook   (control endpoint only: setup steps 3-4, before Tailscale)
 """
 import sys
 import time

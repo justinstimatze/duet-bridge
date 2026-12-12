@@ -1,13 +1,26 @@
 # duet-bridge
 
-Double-click a **Pebble Index 01** ring, and a few seconds later your iPhone rings, even locked and in Do Not Disturb. Answer from your headphones or watch and you're in a voice conversation with **Claude Duet**. Hang up, and voice mode stops. Double-click-and-hold instead, and what you said is sent to Duet as a message, with no call.
+Double-click a **Pebble Index 01** ring, and a few seconds later your iPhone rings, even locked and in Do Not Disturb (once its number is an allowed contact in your Focus). Answer from your headphones or watch and you're in a voice conversation with **Claude Duet**. Hang up, and voice mode stops. Double-click-and-hold instead, and what you said is sent to Duet as a message, with no call.
 
 Why: iOS won't let any app start Duet's voice mode from the background or while locked. A phone call can do both. So a Windows PC runs Duet in Chrome and phones you, with the call audio patched into Duet through virtual audio cables.
 
 > **Unofficial.** This project is not affiliated with Anthropic or Core Devices.
-> - **It automates the claude.ai web page** (clicking "Talk with Claude", typing messages). Anthropic's Consumer Terms restrict automated access to their services, so read them and decide for yourself.
+> - **It automates the claude.ai web page** (clicking "Talk with Claude", typing messages). Anthropic's Consumer Terms restrict automated access to their services, and breaking them can get an account restricted. Read them and decide for yourself.
 > - **It can break without warning** whenever the page changes.
 > - **It's a personal tool:** use it with your own account only.
+
+**Before you start:**
+- **Costs:** a SIP phone number, typically about $1 a month plus cents per minute, prepaid. Voicemeeter Banana is donationware.
+- **Devices:** an iPhone (Android is untested), a Pebble Index 01, and a Windows PC that stays on with sleep turned off.
+- **Time:** roughly 1–2 hours, including editing a softphone settings file by hand.
+- **What it changes on your PC:**
+  - installs Voicemeeter's audio driver
+  - adds a Windows Firewall rule for one port, tailnet only
+  - restricts this folder's permissions to your account
+  - adds a separate Chrome profile with an unpacked extension that changes how claude.ai pages pick audio devices
+  - optionally, a login item
+  
+  [Uninstall](#uninstall) undoes each.
 
 ```
  ring ──▶ Pebble app (iPhone) ──signed webhook over Tailscale──▶ bridge on Windows PC (100.x.y.z:8765)
@@ -20,13 +33,13 @@ Why: iOS won't let any app start Duet's voice mode from the background or while 
      speaker ──▶ VoiceMeeter Aux Input (AUX strip) ──▶ B2 ─────────────────┘
 ```
 
-Python standard library only; nothing is pip-installed. Tested on Windows 11 with Python 3.14, Chrome 158, Voicemeeter Banana, MicroSIP 3.23 and voip.ms, with an iPhone and the Pebble app 2.2.
+Python standard library only; nothing is pip-installed. Only one setup has been tested: Windows 11, Python 3.14, Chrome 158, Voicemeeter Banana, MicroSIP 3.23 and voip.ms, with an iPhone and the Pebble app 2.2.
 
 ## What happens
 
 | Ring gesture | Pebble app action | Result |
 |---|---|---|
-| Double click | Send to webhook | The PC calls your phone. Voice mode starts in Duet. Answering puts you in the conversation. |
+| Double click (or triple click) | Send to webhook | The PC calls your phone. Voice mode starts in Duet. Answering puts you in the conversation. |
 | Double click & hold (optional, off by default) | Send to webhook, payload "Transcription only" | The app's transcription is typed into Duet's message box and sent. No call. Turn on with `message_triggers` (see [Message mode](#message-mode)). |
 | Hold (suggestion) | The Pebble app's own Local or Index agent | Quick phone actions like reminders and timers. Not involved with this bridge. |
 
@@ -45,14 +58,22 @@ Measured latency: the Pebble app takes 2.5–5 s to deliver the webhook, then th
 
 - **A Windows 10/11 PC** that stays on. It will run Chrome, Voicemeeter, MicroSIP and the bridge.
 - **Python 3.11+** (`py` launcher).
+- **Google Chrome.**
 - **Voicemeeter Banana** (donationware, vb-audio.com). It provides the two one-way virtual cables. Standard Voicemeeter lacks the AUX strip and the B2 bus.
 - **MicroSIP**, portable, from microsip.org. Free, scriptable from the command line, and supports TLS/SRTP.
-- **A SIP provider with a phone number (DID)** that can call your mobile, such as voip.ms. This costs money, usually about $1 a month plus cents per minute. A real number is what reliably rings a locked iPhone in Do Not Disturb. Free SIP apps on iOS only ring through their own push services.
+- **A SIP provider with a phone number (DID)** that can call your mobile, such as voip.ms. This costs money, usually about $1 a month plus cents per minute. A call from a real number can ring a locked iPhone through Focus like any allowed contact; a SIP app on the iPhone itself depends on its maker's push service to ring at all.
 - **Tailscale** on the PC and the phone.
 - **A Pebble Index 01 ring** and the Pebble app.
 - **A Claude plan with Duet**, signed in once in the bridge's own Chrome profile.
 
 ## Setup
+
+All commands run in a terminal opened in the project folder.
+
+### 0. Get the code and connect Tailscale
+1. Clone the repo (`git clone <repo URL>`), or download and unzip it, then `cd duet-bridge`.
+2. Install Tailscale on the PC and the iPhone and sign in to the same tailnet on both.
+3. In Windows power settings, set sleep to **Never** when plugged in.
 
 ### 1. Config
 ```
@@ -94,9 +115,9 @@ Your Windows default sound devices are not changed.
    - **Funding:** prepaid, with auto-recharge off
 2. **Unzip portable MicroSIP** to `tools\MicroSIP\`.
 3. **Add the account in MicroSIP:**
-   - **Server and domain:** your provider's server
+   - **Server and domain:** your provider's server (on voip.ms, the one server you restricted the sub-account to, such as `newyork1.voip.ms`)
    - **Username:** the sub-account
-   - **Password:** type it into MicroSIP yourself. It's stored in MicroSIP's own settings, not in this project.
+   - **Password:** type it into MicroSIP yourself. MicroSIP stores it in `tools\MicroSIP\MicroSIP.ini`, inside this folder; git ignores that file, and the lock-down keeps other accounts out of it.
    - **Transport:** TLS
    - **Media encryption:** SRTP mandatory
    - **ICE:** off
@@ -106,12 +127,12 @@ Your Windows default sound devices are not changed.
    - **Echo cancellation, noise suppression, VAD:** off
    - **Codecs:** G.722, then G.711 u-law
    - **Deny incoming calls:** all
-5. **Add the hooks:** exit MicroSIP, then add these two lines under `[Settings]` in `tools\MicroSIP\MicroSIP.ini`. That file is UTF-16, so edit it in Notepad. Use your `pythonw.exe` path, which `py -3 -c "import sys;print(sys.executable)"` shows with `python.exe`:
+5. **Add the hooks:** exit MicroSIP, then add these two lines under `[Settings]` in `tools\MicroSIP\MicroSIP.ini`. That file is UTF-16, so edit it in Notepad. Get your `pythonw.exe` path with `py -3 -c "import sys,os;print(os.path.join(os.path.dirname(sys.executable),'pythonw.exe'))"`. The doubled quote at the start is how MicroSIP expects a command with quoted parts:
    ```
    cmdCallStart=""C:\path\to\pythonw.exe" "C:\path\to\duet-bridge\scripts\sip_event.py" answered"
    cmdCallEnd=""C:\path\to\pythonw.exe" "C:\path\to\duet-bridge\scripts\sip_event.py" ended"
    ```
-6. **Set `call_uri`** in `config.toml`, for example `sip:1NXXNXXXXXX@yourserver.voip.ms`.
+6. **Set `call_uri`** in `config.toml` to **your own mobile number** at your provider's server, for example `sip:1NXXNXXXXXX@newyork1.voip.ms` (North America: 1 + 10 digits).
 7. **On the iPhone:**
    - Save the DID as a contact.
    - In each Focus you use, set **Allow calls from → Allowed People Only** and add that contact. Calls from it then ring in your headphones and are silent on the phone when it's on Silent.
@@ -121,27 +142,27 @@ Your Windows default sound devices are not changed.
    py -3 -m bridge --no-webhook
    py -3 scripts\sip_event.py trigger
    ```
-   The locked phone should ring.
+   The locked phone should ring. Duet isn't set up yet, so if you answer you'll hear silence and the bridge hangs up after 20 s.
 
 ### 4. Duet in Chrome
 1. Run `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\start-chrome.ps1`. It opens a **separate** Chrome profile in `%LOCALAPPDATA%\duet-bridge\chrome-profile`.
 2. Sign in to claude.ai in that window and open Duet. Solve the Cloudflare check if one appears.
 3. Install the extension in that window: `chrome://extensions` → turn on **Developer mode** → **Load unpacked** → pick the `extension` folder. Then reload the Duet tab.
 4. Start voice mode once by hand and allow the microphone, then end it.
-5. With the bridge running (`py -3 -m bridge`), check:
+5. Start the bridge in a second terminal with `py -3 -m bridge --no-webhook` (the webhook needs step 5), then check:
    - `py -3 -m bridge.duet routing`: both cables found
    - `py -3 -m bridge.duet start`, then `py -3 -m bridge.duet stop`
 
-The extension sets up the audio routing in the page, clicks Duet's buttons and reports whether voice mode is on. It gets its commands from the bridge on 127.0.0.1, with the control token. At startup, that token and the `[duet]` settings are written to `extension\bridge-config.json` (git-ignored). If the buttons aren't found, `py -3 -m bridge.duet probe` lists the labels of the page's voice controls; put the right ones in `[duet]` in `config.toml` and restart the bridge.
+The extension sets up the audio routing in the page, clicks Duet's buttons and reports whether voice mode is on. It gets its commands from the bridge on 127.0.0.1, with the control token. At startup, that token and the `[duet]` settings are written to `extension\bridge-config.json` (git-ignored). When the buttons aren't found, `py -3 -m bridge.duet probe` lists the labels of the page's voice controls; put the right ones in `[duet]` in `config.toml` and restart the bridge.
 
 ### 5. Ring webhook
-1. **Connect Tailscale** on the PC and the phone.
+1. **Check Tailscale** is connected on the PC and the phone (step 0).
 2. **Open the webhook port**, from an admin PowerShell. This allows tailnet addresses only, on the Tailscale adapter only:
    ```
    New-NetFirewallRule -DisplayName "duet-bridge webhook (tailnet only)" -Direction Inbound -Protocol TCP -LocalPort 8765 -RemoteAddress 100.64.0.0/10 -InterfaceAlias Tailscale -Action Allow
    ```
 3. **Start the bridge:** `py -3 -m bridge`. If Windows Firewall asks about Python, choose **Cancel**: the rule above already allows exactly what's needed, and "Allow" would open the port more widely.
-4. **Get the URL and secret onto the phone:** `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\send-webhook-to-phone.ps1 -Device <your-phone>`. This sends them with Taildrop, so you can paste them instead of typing.
+4. **Get the URL and secret onto the phone:** `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\send-webhook-to-phone.ps1 -Device <your-phone>`, with your phone's name as `tailscale status` lists it. This sends them with Taildrop, so you can paste them instead of typing.
 5. **In the Pebble app**, go to Index → settings → Ring Button:
    - **Double click:** Send to webhook. Enter the URL, turn on signed requests and paste the secret.
    - **Double click & hold** (only if you turn on message mode): the same, with payload "Transcription only".
@@ -193,7 +214,7 @@ The config and MicroSIP files are git-ignored. **Folders outside your user profi
 
 **What leaves the PC, and to whom:**
 - **Your SIP provider** sees call metadata, and can technically access call audio (SRTP is encrypted only between hops).
-- **The Pebble app's transcription service** hears your hold-and-talk audio. The app's on-device transcription avoids that.
+- **The Pebble app's transcription service** hears your hold-and-talk audio. If the app offers on-device transcription, that avoids it.
 - **Anthropic** gets your conversation, as with any Duet use.
 
 **SIP toll fraud.** A leaked SIP password can be used to run up charges. Mitigations:
@@ -231,6 +252,13 @@ The config and MicroSIP files are git-ignored. **Folders outside your user profi
 | `bridge/audio.py` | Reapplies and verifies the Voicemeeter routing on each ring |
 | `scripts/` | Setup, autostart, Chrome launcher, the MicroSIP hook, diagnostics |
 | `tests/` | `py -3 -m unittest discover -s tests -v` |
+
+## Uninstall
+1. `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-autostart.ps1 -Remove`
+2. Stop the bridge and MicroSIP, and close the Duet Chrome window.
+3. Remove the firewall rule, from an admin PowerShell: `Remove-NetFirewallRule -DisplayName "duet-bridge webhook (tailnet only)"`
+4. Delete `%LOCALAPPDATA%\duet-bridge` (the Chrome profile, with its claude.ai sign-in and the extension), then this folder.
+5. Uninstall Voicemeeter from Windows' installed apps if nothing else uses it, and cancel the SIP number.
 
 ## Related work
 

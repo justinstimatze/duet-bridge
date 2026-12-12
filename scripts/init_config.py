@@ -20,4 +20,4 @@ for old, new in (('control_token = "CHANGE-ME"', f'control_token = "{secrets.tok
 with open(dst, "w", encoding="utf-8", newline="\n") as f:
     f.write(text)
 print("created config.toml with fresh secrets. Still to fill in: [phone] call_uri.")
-print("Then restrict it to your account:  powershell -File scripts\\lock-down.ps1")
+print("Then restrict it to your account:  powershell -NoProfile -ExecutionPolicy Bypass -File scripts\\lock-down.ps1")
