@@ -206,6 +206,8 @@ Each step is logged to `logs\autostart.log`. Leave the Duet Chrome window open; 
 
 ## Security and privacy
 
+To report a vulnerability, see [SECURITY.md](SECURITY.md).
+
 **What's exposed, and to whom:**
 - **Webhook (tailnet, TCP 8765).** It binds only to this PC's Tailscale address and only accepts peers on 100.64.0.0/10. Every request must pass all of these checks:
   - an HMAC-SHA256 signature over a timestamp, delivery id, trigger and body (signing is always on)
